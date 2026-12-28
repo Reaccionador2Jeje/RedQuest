@@ -3,7 +3,7 @@ require 'json'
 
 class RedQuest
   NAMES = %w[aire arcilla roca cobre cristal baliza basalto cangrejo viajero].freeze
-  COLORS = [nil, [215,106,65], [118,113,131], [255,170,52],
+  COLORS = [nil, [169,103,65], [132,137,140], [201,119,48],
             [59,235,222], [255,240,150], [54,43,69], [232,45,72], [68,135,255]].freeze
   SIZE = 64
   attr_reader :seed, :bag, :message, :lights, :pos, :selected
@@ -94,6 +94,11 @@ class RedQuest
       before[side] -= [sx,sy,sz][side]
       return [id,point,before,distance,side]
     end
+  end
+
+  def look(dx,dy)
+    @yaw = (@yaw + dx) % (2*Math::PI)
+    @pitch = (@pitch + dy).clamp(-1.53,1.53)
   end
 
   def target
@@ -283,7 +288,7 @@ class RedQuest
     width,height = 800/scale,436/scale
     co,si = Math.cos(@yaw),Math.sin(@yaw)
     cp,sp = Math.cos(@pitch),Math.sin(@pitch)
-    sky = night? ? [51,49,86] : [255,190,139]
+    sky = night? ? [24,35,64] : [155,190,218]
     palette = {}
     overlay = {}
     actors.each do |(x,y,z),id|
@@ -299,7 +304,7 @@ class RedQuest
       f = cp-v*sp
       dy = sp+v*cp
       t = dy.clamp(0,1)
-      horizon = night? ? 0x282444 : ((255-155*t).to_i<<16)|((190-19*t).to_i<<8)|(139+102*t).to_i
+      horizon = night? ? 0x182340 : ((190-110*t).to_i<<16)|((215-65*t).to_i<<8)|(235-15*t).to_i
       line = []
       width.times do |col|
         u = (col-width/2)*1.6/width
@@ -309,23 +314,25 @@ class RedQuest
         if hit
           id,(x,y,z),_,distance,side = hit
           hash = (x*7+y*3+z)%5
-          if distance < 13
+          a = b = 0
+          if distance < 22
             a = ((side==0 ? dz : dx)*distance*8+4).floor
             b = (side==1 ? dz*distance*8+4 : dy*distance*8+4.4).floor
             grain = (a*37+b*17+a*b*3+x+z)%13
-            hash = 6 if grain<2
-            hash = 8 if a%8==0 || b%8==0
+            hash = (grain + (a/2+b/3)%4)%7
+            hash = 8 if id==2 && (b%8==0 || (a+(b/8)*4)%8==0)
+            hash = 1 if id==4 && (a+b)%5==0
           end
-          if id==7 && side!=1 && b%8==5 && [2,5].include?(a%8)
+          if id==7 && distance < 13 && side!=1 && b%8==5 && [2,5].include?(a%8)
             line.concat([0x25162b]*scale)
             next
           end
           key = (((id*3+side)*9+hash)*32)+distance.to_i
           color = palette[key] ||= begin
-            shade = [0.78,1.0,0.63][side]-hash*0.034
+            shade = [0.82,1.0,0.68][side]-hash*0.025
             shade *= 0.48 if night?
             shade = 1.0-hash*0.022 if [4,5,7,8].include?(id)
-            fog = (distance/28)**2
+            fog = (distance/32)**2
             COLORS[id].zip(sky).reduce(0) { |rgb,(c,s)| (rgb<<8)|(c*shade*(1-fog)+s*fog).to_i }
           end
         end
@@ -338,7 +345,9 @@ class RedQuest
   end
 
   def draw(w,status=@message)
-    w.present(pixels,4) do
+    scale = ENV.fetch('REDQUEST_SCALE','2').to_i
+    scale = 2 unless [1,2,4].include?(scale)
+    w.present(pixels(scale),scale) do
       w.box(0,0,800,29,0x211c29)
       w.label(14,19,"REDQUEST    #{@pos.join(' / ')}    #{night? ? 'NOCHE' : 'DIA'}  #{@turn/120+1}    BALIZAS #{@lights.size}/3   RACIONES #{@shells}")
       w.label(535,19,'VIDA')

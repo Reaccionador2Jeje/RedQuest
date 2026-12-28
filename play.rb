@@ -80,38 +80,79 @@ class Expedition
 end
 
 def play(game,client=nil)
-  window = Window.new
+  if ENV['REDQUEST_GL']=='1'
+    require_relative 'gl_window'
+    window = GLWindow.new
+  else
+    window = Window.new
+  end
   sound = true
   status = game.message
-  dirty = true
+  held = {}
+  clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+  next_move = next_world = next_frame = clock.call
+  captured = !client
+  window.center_pointer if captured
   loop do
-    game.draw(window,status) if dirty
-    dirty = false
-    key = window.event(client ? 0.3 : nil)
-    break if key=='q'
-    if key==:refresh
-      dirty = true
-      next
+    event = window.event(0.01)
+    key = nil
+    case event
+    when Array
+      type, value, y = event
+      case type
+      when :down
+        key = value unless held[value]
+        held[value] = true if value
+      when :up
+        held.delete(value)
+      when :motion
+        if captured && (value != 400 || y != 250)
+          game.look((value-400)*0.003, (250-y)*0.003)
+          window.center_pointer
+        end
+      end
+    when :blur
+      held.clear
+      captured = false
+    when String
+      key = event
     end
-    if key=='m'
+    break if key == 'q'
+    if key == 'm'
       sound = !sound
-      status = sound ? 'Sonido activo' : 'Silencio'
-      dirty = true
-      next
+      key = nil
     end
-    life = game.life
-    if client
-      result = client.update(key || '?')
-      next unless result
-      game,status = result
-    elsif key
-      game.step(key)
-      status = game.message
-    else
-      next
+    if key == 'x' && !captured && !client
+      captured = true
+      window.center_pointer
+      key = nil
     end
-    window.bell if sound && (game.life<life || %w[x e c f].include?(key))
-    dirty = true
+    now = clock.call
+    if now >= next_move
+      key ||= %w[w a s d i j k l].find { |k| held[k] }
+      next_move = now + 0.16
+    elsif %w[w a s d i j k l].include?(key)
+      key = nil
+    end
+    if now >= next_world
+      key ||= client ? '?' : ' '
+      next_world = now + 0.5
+    end
+    if key
+      life = game.life
+      if client
+        result = client.update(key)
+        game,status = result if result
+      else
+        game.step(key)
+        status = game.message
+      end
+      window.bell if sound && (game.life < life || %w[x e c f].include?(key))
+    end
+    if now >= next_frame
+      window.respond_to?(:render) ? window.render(game,status) : game.draw(window,status)
+      next_frame = clock.call + 0.02
+    end
   end
 end
 
