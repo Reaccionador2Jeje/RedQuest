@@ -80,7 +80,12 @@ class Expedition
 end
 
 def play(game,client=nil)
-  window = Window.new
+  if ENV['REDQUEST_GL']=='1'
+    require_relative 'gl_window'
+    window = GLWindow.new
+  else
+    window = Window.new
+  end
   sound = true
   status = game.message
   held = {}
@@ -145,7 +150,7 @@ def play(game,client=nil)
       window.bell if sound && (game.life < life || %w[x e c f].include?(key))
     end
     if now >= next_frame
-      game.draw(window,status)
+      window.respond_to?(:render) ? window.render(game,status) : game.draw(window,status)
       next_frame = clock.call + 0.02
     end
   end
