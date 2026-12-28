@@ -37,7 +37,7 @@ class Window
     root = info.unpack1("@#{screen}V")
     raise 'Se necesita X11 TrueColor de 24 bits' unless info.getbyte(screen+38)==24 && info.getbyte(22)==0
     @win,@gc,@back = base+1,base+2,base+3
-    send_packet(1,0,[@win,root,0,0,WIDTH,HEIGHT,0,1,0,2048,1|4|32768].pack('V2v6V3'))
+    send_packet(1,0,[@win,root,0,0,WIDTH,HEIGHT,0,1,0,2048,1|2|4|64|32768|2097152].pack('V2v6V3'))
     send_packet(53,24,[@back,@win,WIDTH,HEIGHT].pack('V2v2'))
     send_packet(55,0,[@gc,@win,0].pack('V3'))
     title = 'RedQuest'
@@ -95,11 +95,18 @@ class Window
     return 'q' unless data
     case data.getbyte(0)&127
     when 0 then raise "X11 error #{data.getbyte(1)}, request #{data.getbyte(10)}"
-    when 2 then KEYS[data.getbyte(1)]
+    when 2 then [:down, KEYS[data.getbyte(1)]]
+    when 3 then [:up, KEYS[data.getbyte(1)]]
+    when 6 then [:motion, *data.unpack('@24s<2')]
+    when 10 then :blur
     when 4 then {1=>'x',3=>'e',4=>'i',5=>'k'}[data.getbyte(1)]
     when 12 then :refresh
     when 33 then 'q' if data.unpack1('@12V')==@delete
     end
+  end
+
+  def center_pointer
+    send_packet(41,0,[0,@win,0,0,0,0,WIDTH/2,HEIGHT/2].pack('V2v6'))
   end
 
   def bell
