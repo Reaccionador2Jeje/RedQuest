@@ -1,16 +1,18 @@
 # frozen_string_literal: true
 require 'json'
-require 'io/console'
 
 class RedQuest
-  NAMES = %w[aire arcilla roca cobre cristal baliza basalto].freeze
+  NAMES = %w[aire arcilla roca cobre cristal baliza basalto cangrejo viajero].freeze
   COLORS = [nil, [215,106,65], [118,113,131], [255,170,52],
-            [59,235,222], [255,240,150], [54,43,69]].freeze
+            [59,235,222], [255,240,150], [54,43,69], [232,45,72], [68,135,255]].freeze
   SIZE = 64
   attr_reader :seed, :bag, :message, :lights, :pos, :selected
 
   def initialize(seed)
     @seed = seed
+    @life,@food,@turn,@shells = 100,90,0,0
+    @mobs = []
+    @visitors = []
     @cells = Array.new(64*64*32, 0)
     @changes = {}
     @bag = [0, 10, 0, 0, 0, 0]
@@ -167,18 +169,102 @@ class RedQuest
     end
   end
 
+  attr_reader :life,:food,:turn,:shells,:mobs
+  attr_accessor :visitors
+
+  def surface(x,z)
+    y = 31
+    y -= 1 while cell(x,y,z).zero?
+    y+1
+  end
+
+  def night?
+    @turn%120 >= 80
+  end
+
+  def actors
+    @mobs.map { |m| [m,7] } + @visitors.map { |p| [p,8] }
+  end
+
+  def step(key)
+    return unless %w[w a s d i j k l x e c f 1 2 3 4 5].include?(key) || key==' '
+    settle
+    previous = @pos.dup
+    hit = target
+    if key=='f'
+      if @shells>0
+        @shells -= 1
+        @food = [100,@food+40].min
+        @life = [100,@life+20].min
+        @message = 'Ración consumida.'
+      else
+        @message = 'Sin raciones. Caza cangrejos con X.'
+      end
+    elsif key=='x' && (mob=@mobs.find { |x,y,z| Math.hypot(x-@pos[0],z-@pos[2])<=2 && (y-@pos[1]).abs<=2 })
+      @mobs.delete(mob)
+      @shells += 1
+      @message = 'Cangrejo capturado. F para comer.'
+    elsif key=='e' && hit && actors.any? { |(x,y,z),_| [[x,y,z],[x,y+1,z]].include?(hit[2]) }
+      @message = 'Espacio ocupado.'
+    elsif key==' '
+      @message = 'Esperas un turno.'
+    else
+      action(key)
+    end
+    return if 'ijklc12345'.include?(key)
+    @life -= [previous[1]-@pos[1]-3,0].max*6
+    @turn += 1
+    @food = [0,@food-1].max if (@turn%3).zero?
+    @life -= 2 if @food.zero?
+    @life = [100,@life+1].min if @food>70 && @turn%4==0
+    wildlife
+    if @life<=0
+      @pos = [32,[surface(32,32),30].min,32]
+      @life,@food = 100,75
+      @message = 'Volviste al campamento.'
+    end
+  end
+
+  def wildlife
+    x,y,z = @pos
+    if @turn%12==1 && @mobs.size<6
+      a = (x+(@turn%24==1 ? 5 : -5)).clamp(1,62)
+      b = (z+(@turn%7)-3).clamp(1,62)
+      p = [a,surface(a,b),b]
+      @mobs << p if p[1]<30 && !@mobs.include?(p)
+    end
+    return unless night? || @turn.even?
+    @mobs.each do |mob|
+      a,h,b = mob
+      next if @lights.any? { |u,_,v| Math.hypot(u-a,v-b)<4 }
+      if Math.hypot(x-a,z-b)<=1.5 && (h-y).abs<=1
+        @life -= night? ? 8 : 4
+        @message = '¡Pinza! Pulsa X para cazar.'
+        next
+      end
+      (x-a).abs > (z-b).abs ? a += (x<=>a) : b += (z<=>b)
+      p = [a,surface(a,b),b]
+      mob.replace(p) if p[1]<30 && !@mobs.include?(p)
+    end
+  end
+
+  def state
+    [2,@seed,@pos,@yaw,@pitch,@bag,@selected,@lights,@changes,
+     @life,@food,@turn,@shells,@mobs]
+  end
+
   def save(path)
-    data = [1,@seed,@pos,@yaw,@pitch,@bag,@selected,@lights,@changes]
-    File.write(path+'.tmp',JSON.generate(data))
+    File.write(path+'.tmp',JSON.generate(state))
     File.rename(path+'.tmp',path)
   end
 
-  def self.load(path)
-    version,seed,pos,yaw,pitch,bag,selected,lights,changes = JSON.parse(File.read(path))
-    raise 'Guardado incompatible' unless version == 1
+  def self.restore(data)
+    version,seed,pos,yaw,pitch,bag,selected,lights,changes,*extra = data
+    raise 'Guardado incompatible' unless [1,2].include?(version)
     game = new(seed)
     game.instance_eval do
       @pos,@yaw,@pitch,@bag,@selected,@lights = pos,yaw,pitch,bag,selected,lights
+      @life,@food,@turn,@shells,@mobs = extra if version==2
       changes.each do |key,id|
         n = Integer(key)
         raise 'Bloque inválido' unless n.between?(4096,@cells.size-1) && (0..5).cover?(id)
@@ -189,68 +275,89 @@ class RedQuest
     game
   end
 
-  def pixel(hit,v)
-    unless hit
-      t = (v*100).to_i.clamp(0,100)
-      return "#{251-t};#{185-t/3};#{135+t}"
-    end
-    id,(x,y,z),_,distance,side = hit
-    shade = [0.80,1.0,0.66][side] - ((x*7+y*3+z)%5)*0.025
-    shade = 1 if id >= 4 && id <= 5
-    fog = (distance/30)**2
-    COLORS[id].zip([249,174,145]).map { |c,f| (c*shade*(1-fog)+f*fog).to_i }.join(';')
+  def self.load(path)
+    restore(JSON.parse(File.read(path)))
   end
 
-  def frame(width,height)
+  def pixels(scale=4)
+    width,height = 800/scale,436/scale
     co,si = Math.cos(@yaw),Math.sin(@yaw)
     cp,sp = Math.cos(@pitch),Math.sin(@pitch)
-    lines = [" REDQUEST  /  #{@seed}   XYZ #{@pos.join(' ')}   Balizas #{@lights.size}/3"]
-    height.times do |row|
-      line = +''
+    sky = night? ? [51,49,86] : [255,190,139]
+    palette = {}
+    overlay = {}
+    actors.each do |(x,y,z),id|
+      (id==8 ? [y,y+1] : [y]).each do |h|
+        next unless cell(x,h,z)==0
+        k = index(x,h,z)
+        overlay[k] = 0
+        @cells[k] = id
+      end
+    end
+    Array.new(height) do |row|
+      v = (height/2-row)*1.6/width
+      f = cp-v*sp
+      dy = sp+v*cp
+      t = dy.clamp(0,1)
+      horizon = night? ? 0x282444 : ((255-155*t).to_i<<16)|((190-19*t).to_i<<8)|(139+102*t).to_i
+      line = []
       width.times do |col|
         u = (col-width/2)*1.6/width
-        colors = [0,1].map do |half|
-          v = (height/2*2-row*2-half)*1.6/width
-          f = cp-v*sp
-          dy = sp+v*cp
-          pixel(ray(co*f-si*u,dy,si*f+co*u),dy)
+        dx,dz = co*f-si*u,si*f+co*u
+        hit = ray(dx,dy,dz)
+        color = horizon
+        if hit
+          id,(x,y,z),_,distance,side = hit
+          hash = (x*7+y*3+z)%5
+          if distance < 13
+            a = ((side==0 ? dz : dx)*distance*8+4).floor
+            b = (side==1 ? dz*distance*8+4 : dy*distance*8+4.4).floor
+            grain = (a*37+b*17+a*b*3+x+z)%13
+            hash = 6 if grain<2
+            hash = 8 if a%8==0 || b%8==0
+          end
+          if id==7 && side!=1 && b%8==5 && [2,5].include?(a%8)
+            line.concat([0x25162b]*scale)
+            next
+          end
+          key = (((id*3+side)*9+hash)*32)+distance.to_i
+          color = palette[key] ||= begin
+            shade = [0.78,1.0,0.63][side]-hash*0.034
+            shade *= 0.48 if night?
+            shade = 1.0-hash*0.022 if [4,5,7,8].include?(id)
+            fog = (distance/28)**2
+            COLORS[id].zip(sky).reduce(0) { |rgb,(c,s)| (rgb<<8)|(c*shade*(1-fog)+s*fog).to_i }
+          end
         end
-        if row == height/2 && col == width/2
-          line << "\e[97;40m+"
-        else
-          line << "\e[38;2;#{colors.first};48;2;#{colors.last}m▀"
-        end
+        scale.times { line << color }
       end
-      lines << line + "\e[0m"
+      line
     end
-    lines << (1..5).map { |i| "#{i == @selected ? '>' : ' '}#{i} #{NAMES[i]} #{@bag[i]}" }.join
-    lines << " Mira #{NAMES[target&.first || 0]}  |  #{@message}"
-    lines << ' WASD mover  IJKL mirar  X picar  E poner  C fabricar  Q guardar/salir'
-    lines.join("\e[K\n") + "\e[K"
+  ensure
+    overlay.each_key { |k| @cells[k]=0 }
+  end
+
+  def draw(w,status=@message)
+    w.present(pixels,4) do
+      w.box(0,0,800,29,0x211c29)
+      w.label(14,19,"REDQUEST    #{@pos.join(' / ')}    #{night? ? 'NOCHE' : 'DIA'}  #{@turn/120+1}    BALIZAS #{@lights.size}/3   RACIONES #{@shells}")
+      w.label(535,19,'VIDA')
+      w.box(570,9,@life,10,0xf45455)
+      w.label(680,19,'H')
+      w.box(694,9,@food,10,0xf9c258)
+      w.box(393,217,15,2,0xffffff)
+      w.box(399,211,2,15,0xffffff)
+      w.box(0,436,800,64,0x211c29)
+      (1..5).each do |i|
+        x = (i-1)*157+9
+        w.box(x,442,150,25,i==@selected ? 0x844233 : 0x393340)
+        w.box(x+6,448,13,13,COLORS[i].reduce(0){|a,b| a*256+b})
+        w.label(x+25,459,"#{i}  #{NAMES[i]}  #{@bag[i]}")
+      end
+      w.label(12,487,status)
+      w.label(505,487,'X picar  E poner  C crear  F comer  Q salir',0xeabe85)
+    end
   end
 end
 
-if $PROGRAM_NAME == __FILE__
-  abort 'Abre una terminal interactiva.' unless STDIN.tty? && STDOUT.tty?
-  seed = Integer(ARGV.fetch(0,'42'))
-  path = File.join(Dir.home,".redquest-#{seed}.json")
-  game = File.exist?(path) ? RedQuest.load(path) : RedQuest.new(seed)
-  begin
-    print "\e[?1049h\e[?25l"
-    loop do
-      rows,cols = STDOUT.winsize
-      if rows < 15 || cols < 74
-        print "\e[H\e[2JAmplía a 74x15. Q para salir."
-      else
-        print "\e[H", game.frame([cols-2,94].min | 1, [rows-6,30].min | 1), "\e[J"
-      end
-      STDOUT.flush
-      key = STDIN.getch.downcase
-      break if ["\u0003",'q'].include?(key)
-      game.action(key)
-    end
-  ensure
-    print "\e[0m\e[?25h\e[?1049l"
-    game.save(path)
-  end
-end
+require_relative 'play' if $PROGRAM_NAME==__FILE__
