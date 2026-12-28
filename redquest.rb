@@ -96,6 +96,11 @@ class RedQuest
     end
   end
 
+  def look(dx,dy)
+    @yaw = (@yaw + dx) % (2*Math::PI)
+    @pitch = (@pitch + dy).clamp(-1.53,1.53)
+  end
+
   def target
     ray(Math.cos(@yaw)*Math.cos(@pitch),Math.sin(@pitch),Math.sin(@yaw)*Math.cos(@pitch),5)
   end
@@ -316,7 +321,7 @@ class RedQuest
             hash = 6 if grain<2
             hash = 8 if a%8==0 || b%8==0
           end
-          if id==7 && side!=1 && b%8==5 && [2,5].include?(a%8)
+          if id==7 && distance < 13 && side!=1 && b%8==5 && [2,5].include?(a%8)
             line.concat([0x25162b]*scale)
             next
           end
