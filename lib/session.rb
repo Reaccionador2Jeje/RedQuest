@@ -16,7 +16,7 @@ class RedQuest
       p = [a,surface(a,b),b]
       @mobs << p if p[1]<30 && !@mobs.include?(p)
     end
-    return unless night? || @turn.even?
+    return unless night? || (@turn%2).zero?
     @mobs.each do |mob|
       a,h,b = mob
       next if @lights.any? { |u,_,v| RedQuest.hypot(u-a,v-b)<4 }
@@ -175,6 +175,16 @@ class QuestSession
      lights.flatten,changes.to_a.flatten,mobs.flatten].map { |row| row.join(',') }.join("\n")
   end
 
+  def self.groups(row, size)
+    result=[]
+    i=0
+    while i<row.size
+      result << row[i,size]
+      i+=size
+    end
+    result
+  end
+
   def self.load(raw)
     lines=raw.split("\n",-1)
     raise 'Invalid save' unless lines.size==8 && raw.size<2_000_000
@@ -187,10 +197,10 @@ class QuestSession
     bag=rows[3].map(&:to_i)
     sel,life,food,turn,shells=rows[4].map(&:to_i)
     raise 'Invalid save' unless v==2 && pos[0].between?(0,63) && pos[2].between?(0,63) && pos[1].between?(1,31) && sel.between?(1,5) && bag.all? { |n| n>=0 } && life.between?(0,100) && food.between?(0,100) && turn>=0 && shells>=0
-    lights=rows[5].map(&:to_i).each_slice(3).to_a
+    lights=groups(rows[5].map(&:to_i),3)
     changes={}
-    rows[6].map(&:to_i).each_slice(2) { |key,id| changes[key]=id }
-    mobs=rows[7].map(&:to_i).each_slice(3).to_a
+    groups(rows[6].map(&:to_i),2).each { |key,id| changes[key]=id }
+    mobs=groups(rows[7].map(&:to_i),3)
     new(RedQuest.restore([v,seed,pos,yaw,pitch,bag,sel,lights,changes,life,food,turn,shells,mobs]))
   end
 end

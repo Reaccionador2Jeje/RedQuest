@@ -253,7 +253,7 @@ class RedQuest
       p = [a,surface(a,b),b]
       @mobs << p if p[1]<30 && !@mobs.include?(p)
     end
-    return unless night? || @turn.even?
+    return unless night? || (@turn%2).zero?
     @mobs.each do |mob|
       a,h,b = mob
       next if @lights.any? { |u,_,v| RedQuest.hypot(u-a,v-b)<4 }
