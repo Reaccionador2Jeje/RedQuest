@@ -16,6 +16,8 @@ jobs:
       - run: ruby test.rb
       - run: ruby test_session.rb
       - run: ruby test_online.rb
+      - run: ruby test_adventure.rb
+      - run: ruby test_topdown.rb
       - run: find . -name '*.rb' -not -path './.git/*' -exec ruby -c {} \;
   android:
     runs-on: ubuntu-latest
@@ -44,13 +46,13 @@ jobs:
           rake
       - name: Validate shared scripts on host mruby
         run: |
-          cat lib/world.rb lib/session.rb lib/online_view.rb test_mruby.rb test_online_mruby.rb > /tmp/redquest-mruby.rb
+          cat lib/world.rb lib/session.rb lib/online_view.rb lib/topdown.rb test_mruby.rb test_online_mruby.rb > /tmp/redquest-mruby.rb
           android/third_party/mruby/build/host/bin/mruby /tmp/redquest-mruby.rb
       - name: Assemble APK
         working-directory: android
         run: gradle --no-daemon :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: RedQuest-0.3.0-Android-arm64
+          name: RedQuest-0.4.0-Android-arm64
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

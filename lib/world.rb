@@ -4,7 +4,7 @@ class RedQuest
   NAMES = %w[aire arcilla roca cobre cristal baliza basalto cangrejo viajero].freeze
   COLORS = [nil, [215,106,65], [118,113,131], [255,170,52],
             [59,235,222], [255,240,150], [54,43,69], [232,45,72], [68,135,255]].freeze
-  VERSION = "0.3.0"
+  VERSION = "0.4.0"
   SIZE = 64
   def self.hypot(a,b)
     Math.sqrt(a*a+b*b)
@@ -116,6 +116,7 @@ class RedQuest
   end
 
   def target
+    return @map_target if @map_target_set
     ray(Math.cos(@yaw)*Math.cos(@pitch),Math.sin(@pitch),Math.sin(@yaw)*Math.cos(@pitch),5)
   end
 

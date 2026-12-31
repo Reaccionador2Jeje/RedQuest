@@ -51,6 +51,7 @@ module RedQuestOnline
       @active={}; @cooldowns={}; @turn=data.fetch('turn',0)
       @last_tick=@clock.call; @last_save=@last_tick
       @random=Random.new
+      adventure_setup
     end
 
     def login(name,role,token)
@@ -70,9 +71,11 @@ module RedQuestOnline
              'yaw'=>0.0,'pitch'=>-0.32,'bag'=>[0,10,0,0,0,0],'selected'=>1,'hp'=>ROLES[role][0],'food'=>100,
              'shells'=>2,'xp'=>0,'gold'=>25,'guild'=>'','progress'=>{'miner'=>0,'hunter'=>0,'builder'=>0},'claimed'=>[],
              'message'=>'Bienvenido a RedQuest Online'}
+          adventure_player(p)
           @players[id]=p
           save_unlocked
         end
+        adventure_player(p)
         @active[id]=true
         @cooldowns[id]={move:0.0,action:0.0,attack:0.0,last:@clock.call}
         [id,issued]
@@ -81,6 +84,7 @@ module RedQuestOnline
 
     def logout(id)
       @mutex.synchronize do
+        adventure_logout(id)
         @active.delete(id);@cooldowns.delete(id);save_unlocked
       end
     end
@@ -115,7 +119,20 @@ module RedQuestOnline
       p['yaw']=w.yaw;p['pitch']=w.pitch
     end
     def world_action(id,p,z,key)
+      return message(p,'No se puede modificar el terreno de una mazmorra') if z.is_a?(DungeonZone) && %w[x e].include?(key)
       w=prepare_world(id,p,z)
+      if @cooldowns[id][:topdown] && %w[x e].include?(key)
+        x,y,b=p['pos'];tx=x+Math.cos(p['yaw']).round;tz=b+Math.sin(p['yaw']).round
+        hit=nil
+        if tx.between?(0,63) && tz.between?(0,63)
+          top=w.surface(tx,tz)-1
+          if top.between?([y-3,0].max,[y+1,30].min)
+            hit=[w.cell(tx,top,tz),[tx,top,tz],[tx,top+1,tz],1.0,1]
+          end
+        end
+        w.instance_variable_set(:@map_target_set,true)
+        w.instance_variable_set(:@map_target,hit)
+      end
       target=w.target
       before=p['pos'].dup
       if key=='e' && target && (z.mobs.map { |m| m['pos'] }+peers(id,p).map { |v| v['pos'] }).any? { |x,y,b| [[x,y,b],[x,y+1,b]].include?(target[2]) }
@@ -143,18 +160,8 @@ module RedQuestOnline
         respawn(p,z) if p['hp']<=0
       end
       message(p,text) unless text.nil? || text.empty?
-    end
-    def attack(p,z)
-      target=z.mobs.select { |m| near(m['pos'],p['pos'],2.2) }.min_by { |m| (m['pos'][0]-p['pos'][0])**2+(m['pos'][2]-p['pos'][2])**2 }
-      return false unless target
-      target['hp']-=ROLES[p['role']][1]+level(p)*2
-      if target['hp']<=0
-        z.mobs.delete(target); p['shells']+=1;p['gold']+=target['boss'] ? 25 : 4;p['xp']+=target['boss'] ? 80 : 15
-        reward(p,'hunter');message(p,target['boss'] ? '¡Guardián derrotado!' : 'Criatura derrotada +15 XP')
-      else
-        message(p,"Ataque: #{target['hp']} HP restantes")
-      end
-      true
+    ensure
+      w.instance_variable_set(:@map_target_set,false) if w
     end
     def respawn(p,z)
       p['pos']=z.spawn;p['hp']=max_hp(p);p['food']=75;p['gold']=[p['gold']-5,0].max
@@ -169,18 +176,23 @@ module RedQuestOnline
         return message(p,'No tienes raciones') if p['shells']<=0
         p['shells']-=1;p['food']=[p['food']+35,100].min;p['hp']=[p['hp']+30,max_hp(p)].min;message(p,'Ración consumida')
       when 'p'
+        return leave_dungeon(p) if z.is_a?(DungeonZone)
         return message(p,'Viaja desde el campamento central') unless near(p['pos'],z.spawn,5)
         p['zone']=(p['zone']+1)%@zones.length;p['pos']=@zones[p['zone']].spawn
         message(p,"Llegaste a #{@zones[p['zone']].name}")
+      when 't'
+        use_skill(id,p,z)
       when 'r'
         q=QUESTS.keys.find { |k| !p['claimed'].include?(k) && p['progress'][k]>=QUESTS[k][1] }
         return message(p,'Completa una misión antes de reclamarla') unless q
         _,_,xp,gold=QUESTS[q];p['claimed']<<q;p['xp']+=xp;p['gold']+=gold
         message(p,"Misión completada +#{xp} XP +#{gold} oro")
       when 'b'
+        return message(p,'Compra en el campamento: 5 oro') if z.is_a?(DungeonZone)
         return message(p,'Compra en el campamento: 5 oro') unless near(p['pos'],z.spawn,5) && p['gold']>=5
         p['gold']-=5;p['shells']+=1;message(p,'Compraste una ración')
       when 'v'
+        return message(p,'Vende cobre en el campamento') if z.is_a?(DungeonZone)
         return message(p,'Vende cobre en el campamento') unless near(p['pos'],z.spawn,5) && p['bag'][3]>0
         p['bag'][3]-=1;p['gold']+=3;message(p,'Cobre vendido +3 oro')
       end
@@ -203,6 +215,7 @@ module RedQuestOnline
     # Trades are escrowed: resources leave the seller immediately and gold
     # only moves when a server-validated purchase succeeds.
     def market(id,p,z,cmd)
+      return message(p,'Usa el mercado desde un campamento') if z.is_a?(DungeonZone)
       return message(p,'Usa el mercado desde un campamento') unless near(p['pos'],z.spawn,5)
       case cmd['op']
       when 'market_list'
@@ -237,16 +250,34 @@ module RedQuestOnline
     def request(id,cmd,cursor)
       @mutex.synchronize do
         raise 'Sesión no autenticada' unless @active[id]
-        p=@players.fetch(id);z=@zones[p['zone']];now=@clock.call;cd=@cooldowns[id]
+        p=@players.fetch(id);z=zone_for(p['zone']);now=@clock.call;cd=@cooldowns[id]
         case cmd['op']
         when 'tick'
           f=number(cmd['f']).clamp(-1.0,1.0);s=number(cmd['s']).clamp(-1.0,1.0)
           # Looking and moving are separate. Movement is capped at 5 blocks/sec.
-          p['yaw']=(p['yaw']+number(cmd['dx']).clamp(-0.8,0.8))%(2*Math::PI)
-          p['pitch']=(p['pitch']+number(cmd['dy']).clamp(-0.6,0.6)).clamp(-1.48,1.48)
-          if now>=cd[:move] && [f.abs,s.abs].max>0.25
-            cd[:move]=now+0.18
-            world_action(id,p,z,f.abs>=s.abs ? (f>0 ? 'w' : 's') : (s>0 ? 'd' : 'a'))
+          cd[:topdown]=cmd['topdown']==true
+          if cd[:topdown]
+            # Cardinal map coordinates. W/north always decreases Z.
+            dx=number(cmd['dx']);dy=number(cmd['dy'])
+            if [dx.abs,dy.abs].max>0.025
+              p['yaw']=dx.abs>=dy.abs ? (dx>0 ? 0.0 : Math::PI) : (dy>0 ? -Math::PI/2 : Math::PI/2)
+            end
+            moving=[f.abs,s.abs].max>0.25
+            if moving
+              p['yaw']=f.abs>=s.abs ? (f>0 ? -Math::PI/2 : Math::PI/2) : (s>0 ? 0.0 : Math::PI)
+              p['pitch']=-0.32
+              if now>=cd[:move]
+                cd[:move]=now+0.18
+                world_action(id,p,z,'w')
+              end
+            end
+          else
+            p['yaw']=(p['yaw']+number(cmd['dx']).clamp(-0.8,0.8))%(2*Math::PI)
+            p['pitch']=(p['pitch']+number(cmd['dy']).clamp(-0.6,0.6)).clamp(-1.48,1.48)
+            if now>=cd[:move] && [f.abs,s.abs].max>0.25
+              cd[:move]=now+0.18
+              world_action(id,p,z,f.abs>=s.abs ? (f>0 ? 'w' : 's') : (s>0 ? 'd' : 'a'))
+            end
           end
           if cmd['action'].is_a?(String) && cmd['action'].bytesize==1 && now>=cd[:action]
             cd[:action]=now+0.18
@@ -262,6 +293,11 @@ module RedQuestOnline
             cd[:action]=now+0.5
             market(id,p,z,cmd)
           end
+        when 'party_create','party_join','party_leave','dungeon_enter','dungeon_exit','gear_craft','skill'
+          if now>=cd[:action]
+            cd[:action]=now+0.5
+            adventure_command(id,p,z,cmd)
+          end
         when 'poll'
         else raise 'Operación desconocida'
         end
@@ -269,7 +305,7 @@ module RedQuestOnline
       end
     end
     def snapshot(id,p,cursor)
-      z=@zones[p['zone']]
+      z=zone_for(p['zone'])
       same=cursor[0]==z.id
       edits=same ? z.edits_after(cursor[1]) : nil
       friends=peers(id,p)
@@ -281,7 +317,7 @@ module RedQuestOnline
       {'ok'=>true,'state'=>rows.map { |row| row.join(',') }.join("\n"),'terrain'=>edits.nil? ? z.terrain : '',
        'edits'=>edits.nil? ? '' : edits.join(','),'status'=>status,'players'=>friends.map { |v| v['name'] },
        'online'=>@active.size,'quests'=>quests,'guild'=>@guilds[p['guild']]&.fetch('name','') || '',
-       'zone'=>z.id,'hp_max'=>max_hp(p),'market'=>@market.map { |key,v| v.merge('id'=>key,'seller'=>@players.fetch(v['seller'])['name']) }}
+       'zone'=>z.id,'hp_max'=>max_hp(p),'market'=>@market.map { |key,v| v.merge('id'=>key,'seller'=>@players.fetch(v['seller'])['name']) }}.merge(adventure_snapshot(id,p,z))
     end
     def tick
       @mutex.synchronize do
@@ -302,8 +338,7 @@ module RedQuestOnline
             target=present.reject { |p| near(p['pos'],z.spawn,5) }.min_by { |p| (m['pos'][0]-p['pos'][0])**2+(m['pos'][2]-p['pos'][2])**2 }
             next unless target && near(m['pos'],target['pos'],15)
             if near(m['pos'],target['pos'],1.5)
-              target['hp']-=m['boss'] ? 12 : 5
-              respawn(target,z) if target['hp']<=0
+              damage_player(target,z,m['boss'] ? 12 : 5)
             else
               x,y,b=m['pos']
               candidates=[[1,0],[-1,0],[0,1],[0,-1]].map { |dx,dz| [x+dx,b+dz] }.select { |u,v| u.between?(1,62) && v.between?(1,62) }.map { |u,v| [u,z.world.surface(u,v),v] }.select { |pos| (pos[1]-y).abs<=1 && !near(pos,z.spawn,5) && z.mobs.none? { |other| other['pos']==pos } }
@@ -317,6 +352,7 @@ module RedQuestOnline
             respawn(p,z) if p['hp']<=0
           end
         end
+        dungeon_tick(now)
         if now-@last_save>=15
           save_unlocked;@last_save=now
         end
@@ -332,3 +368,6 @@ module RedQuestOnline
     end
   end
 end
+
+require_relative 'adventure'
+RedQuestOnline::Realm.prepend(RedQuestOnline::Adventure)

@@ -67,3 +67,8 @@ Desarrollo: JDK 17, Gradle 8.9, Android SDK 35, NDK 27.2.12479018 y CMake 3.22.1
 
 ## RedQuest Online 0.3
 La nueva alpha añade un servidor autoritativo Ruby con personajes propios, tres regiones, clases, progreso, criaturas, misiones, comerciantes y gremios. Conserva el modo offline anterior. Consulta [el manual del servidor](online/README.md) para arrancar y conectar desde Android o escritorio. Es una alpha de LAN privada, no un servicio público.
+
+## RedQuest Online 0.4
+Grupos de cuatro, dos mazmorras instanciadas originales, equipo de tres rangos, runas de jefe y habilidades de clase. Consulta el [manual de aventuras](online/README.md#aventuras-04).
+
+RedQuest Online 0.4 cambia su presentación a 2D cenital con sprites y tiles originales. El modo offline conserva el 3D.

@@ -26,6 +26,23 @@ module RedQuestOnline
     def guild(op,name)
       @lock.synchronize { @actions << {'op'=>op,'name'=>name} if @actions.size<24 }
     end
+    def text_command(line)
+      verb,*args=line.strip.split
+      case verb
+      when 'party' then command({'op'=>'party_create'})
+      when 'join' then command({'op'=>'party_join','code'=>args[0]})
+      when 'leave' then command({'op'=>'party_leave'})
+      when 'crypt','citadel' then command({'op'=>'dungeon_enter','kind'=>verb})
+      when 'exit' then command({'op'=>'dungeon_exit'})
+      when 'weapon','armor' then command({'op'=>'gear_craft','kind'=>verb})
+      when 'skill' then command({'op'=>'skill'})
+      when 'guild_create','guild_join' then guild(verb,args[0])
+      when 'sell' then command({'op'=>'market_list','item'=>args[0].to_i,'qty'=>args[1].to_i,'price'=>args[2].to_i}) if args.size==3
+      when 'buy','cancel' then command({'op'=>verb=='buy' ? 'market_buy' : 'market_cancel','id'=>args[0]})
+      else return false
+      end
+      true
+    end
     def drain
       result=[]
       loop { result << @snapshots.pop(true) }
@@ -57,7 +74,7 @@ module RedQuestOnline
         cmd=@lock.synchronize do
           f,s,dx,dy=@input;@input[2]=@input[3]=0.0
           extra=@actions.shift || {}
-          extra['op'] && extra['op']!='tick' ? extra : {'op'=>'tick','f'=>f,'s'=>s,'dx'=>dx,'dy'=>dy}.merge(extra)
+          extra['op'] && extra['op']!='tick' ? extra : {'op'=>'tick','topdown'=>true,'f'=>f,'s'=>s,'dx'=>dx,'dy'=>dy}.merge(extra)
         end
         @snapshots.push(exchange(cmd))
         sleep(0.19)
