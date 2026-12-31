@@ -20,6 +20,8 @@ final class QuestRenderer implements GLSurfaceView.Renderer {
     private int program,position,color,mvp,eye,night;
     private long last, hudTime, saved;
     private boolean started;
+    volatile OnlineLink online;
+    private String networkStatus="";
     QuestRenderer(MainActivity h,String s){host=h;source=s;}
     synchronized void look(float x,float y){dx+=x;dy+=y;}
     private int shader(int type,String s){
@@ -51,12 +53,28 @@ final class QuestRenderer implements GLSurfaceView.Renderer {
         glBindBuffer(GL_ARRAY_BUFFER,buffers[i]);glVertexAttribPointer(position,3,GL_FLOAT,false,24,0);
         glVertexAttribPointer(color,3,GL_FLOAT,false,24,12);glDrawArrays(GL_TRIANGLES,0,counts[i]);
     }
-    void checkpoint(){if(started)host.writeSave(QuestNative.save());}
+    void checkpoint(){if(started&&online==null)host.writeSave(QuestNative.save());}
     @Override public void onDrawFrame(GL10 ignored){
         long now=System.nanoTime();float dt=last==0?0:(now-last)*1e-9f;last=now;
         float x,y;synchronized(this){x=dx;y=dy;dx=dy=0;}
-        QuestNative.tick(dt,forward,strafe,x,y);
-        String key;while((key=actions.poll())!=null)QuestNative.action(key);
+        OnlineLink link=online;
+        String key;
+        if(link==null){
+            QuestNative.tick(dt,forward,strafe,x,y);
+            while((key=actions.poll())!=null)QuestNative.action(key);
+        }else{
+            link.input(forward,strafe,x,y);
+            while((key=actions.poll())!=null)link.action(key);
+            org.json.JSONObject r;
+            while((r=link.snapshots.poll())!=null){
+                networkStatus=r.optString("status")+" | Online "+r.optInt("online");
+                QuestNative.online(r.optString("state"),r.optString("terrain"),r.optString("edits"),networkStatus);
+                final org.json.JSONObject snapshot=r;
+                host.runOnUiThread(()->host.onlineInfo(snapshot));
+            }
+            QuestNative.onlineCamera(dt);
+            if(link.error!=null)networkStatus="Desconectado: "+link.error;
+        }
         for(float i:QuestNative.dirty())pending[(int)i]=true;
         float[] f=QuestNative.frame();int nearest=-1;float best=Float.MAX_VALUE;
         for(int i=0;i<16;i++)if(pending[i]){
@@ -75,7 +93,7 @@ final class QuestRenderer implements GLSurfaceView.Renderer {
         for(int i=0;i<16;i++){float a=(i%4)*16+8-f[0],b=(i/4)*16+8-f[2];if(a*a+b*b<58*58)draw(i);}
         // Dynamic actor buffer, updated only every 100 ms.
         if(now-hudTime>100_000_000L){upload(16,QuestNative.actors(),GL_DYNAMIC_DRAW);hudTime=now;
-            String msg=QuestNative.status();host.runOnUiThread(()->host.hud(f,msg));}
+            String msg=online==null?QuestNative.status():networkStatus;host.runOnUiThread(()->host.hud(f,msg));}
         if(saved==0)saved=now;else if(now-saved>30_000_000_000L){checkpoint();saved=now;}
         draw(16);glDisableVertexAttribArray(position);glDisableVertexAttribArray(color);
     }
