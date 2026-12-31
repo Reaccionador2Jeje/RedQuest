@@ -49,3 +49,18 @@ Por defecto solo escucha en 127.0.0.1, puerto TCP 4182. Para una LAN privada de 
 ## Verificación y límites
 
 Ejecuta `ruby test.rb` para probar mundos, construcción, guardado, supervivencia y dos clientes TCP sin pantalla. La ventana se ha probado en Linux con Xvfb. El sonido depende de la campana del escritorio. No incluye audio mezclado, control libre con ratón, Windows ni Wayland sin XWayland.
+
+
+## 0.2.0 — Motor GPU y Android (experimental)
+
+El comando normal `ruby redquest.rb` usa SDL2 y OpenGL 2.1, mallas de terreno de 16×16 bloques, caras visibles, VBO persistentes, niebla y cámara interpolada. Instala `libsdl2-2.0-0` en Debian/Ubuntu; en Windows instala Ruby y coloca SDL2.dll de la misma arquitectura junto al ejecutable o en PATH. Usa `ruby redquest.rb --software` para conservar el cliente X11 anterior. El cooperativo conserva el cliente anterior. El mundo y los guardados JSON de escritorio siguen siendo compatibles.
+
+WASD continuo, ratón libre, clic izquierdo extrae, derecho coloca, 1–5 selecciona, C fabrica, F come, M guarda, Tab libera el ratón, Q/Esc guarda y sale. Los enemigos ya no suben acantilados de golpe; esperan o buscan pasos adyacentes. El mapa sigue siendo 64×64×32, ahora con tres ruinas explorables y regiones de color diferenciado en partidas nuevas; las partidas existentes conservan su generación anterior.
+
+### Android ARM64
+
+El workflow **RedQuest desktop and Android** genera una APK debug para Android 8.0 o posterior. Abre Actions, selecciona una ejecución terminada y descarga el artefacto `RedQuest-0.2.0-Android-arm64`. Descomprime e instala app-debug.apk. No requiere Termux, conexión permanente ni WebView.
+
+Desliza en la izquierda para caminar, en la derecha para mirar. Usa Extraer, Poner, Fabricar, Comer y la barra de inventario. Guarda al pulsar Guardar o al salir al fondo. Renderizado GLES 2.0, mruby 3.3.0 integrado y lógica en Ruby. Los guardados móviles son locales y no se importan desde escritorio; no incluye cooperativo Android.
+
+Desarrollo: JDK 17, Gradle 8.9, Android SDK 35, NDK 27.2.12479018 y CMake 3.22.1. El workflow documenta los comandos exactos de compilación de mruby y Gradle. Las pruebas `ruby test_session.rb` y el smoke test mruby verifican el núcleo compartido. No se han medido FPS, memoria ni compatibilidad en ThinkPad E430 o Redmi A5; se requiere prueba física.

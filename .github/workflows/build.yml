@@ -1,0 +1,55 @@
+name: RedQuest desktop and Android
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ruby:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - run: ruby test.rb
+      - run: ruby test_session.rb
+      - run: find . -name '*.rb' -not -path './.git/*' -exec ruby -c {} \;
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android tools
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Build mruby (host and Android ARM64)
+        run: |
+          mkdir -p android/third_party
+          git clone --depth 1 --branch 3.3.0 https://github.com/mruby/mruby.git android/third_party/mruby
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export MRUBY_CONFIG="$PWD/android/mruby_config.rb"
+          cd android/third_party/mruby
+          rake
+      - name: Validate shared scripts on host mruby
+        run: |
+          cat lib/world.rb lib/session.rb test_mruby.rb > /tmp/redquest-mruby.rb
+          android/third_party/mruby/build/host/bin/mruby /tmp/redquest-mruby.rb
+      - name: Assemble APK
+        working-directory: android
+        run: gradle --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RedQuest-0.2.0-Android-arm64
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

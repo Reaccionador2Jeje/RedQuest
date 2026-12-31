@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22)
+project(redquest C)
+add_library(mruby STATIC IMPORTED)
+set_target_properties(mruby PROPERTIES IMPORTED_LOCATION "${MRUBY_ROOT}/build/android-arm64/lib/libmruby.a")
+add_library(redquest SHARED bridge.c)
+target_include_directories(redquest PRIVATE "${MRUBY_ROOT}/include" "${MRUBY_ROOT}/build/android-arm64/include")
+target_link_libraries(redquest PRIVATE mruby log m dl)
