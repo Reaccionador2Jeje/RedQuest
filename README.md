@@ -64,3 +64,6 @@ El workflow **RedQuest desktop and Android** genera una APK debug para Android 8
 Desliza en la izquierda para caminar, en la derecha para mirar. Usa Extraer, Poner, Fabricar, Comer y la barra de inventario. Guarda al pulsar Guardar o al salir al fondo. Renderizado GLES 2.0, mruby 3.3.0 integrado y lógica en Ruby. Los guardados móviles son locales y no se importan desde escritorio; no incluye cooperativo Android.
 
 Desarrollo: JDK 17, Gradle 8.9, Android SDK 35, NDK 27.2.12479018 y CMake 3.22.1. El workflow documenta los comandos exactos de compilación de mruby y Gradle. Las pruebas `ruby test_session.rb` y el smoke test mruby verifican el núcleo compartido. No se han medido FPS, memoria ni compatibilidad en ThinkPad E430 o Redmi A5; se requiere prueba física.
+
+## RedQuest Online 0.3
+La nueva alpha añade un servidor autoritativo Ruby con personajes propios, tres regiones, clases, progreso, criaturas, misiones, comerciantes y gremios. Conserva el modo offline anterior. Consulta [el manual del servidor](online/README.md) para arrancar y conectar desde Android o escritorio. Es una alpha de LAN privada, no un servicio público.

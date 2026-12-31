@@ -118,7 +118,16 @@ end
 if File.basename($PROGRAM_NAME)=='redquest.rb'
   software = ARGV.delete('--software')
   port = Integer(ENV.fetch('REDQUEST_PORT','4182'))
-  if ARGV.first=='--join'
+  if ARGV.first=='--online'
+    require_relative 'lib/online_view'
+    require_relative 'lib/desktop'
+    require_relative 'online/client'
+    host=ARGV.fetch(1,'127.0.0.1')
+    name=ARGV.fetch(2) { abort 'Uso: ruby redquest.rb --online HOST NOMBRE CLASE' }
+    role=ARGV.fetch(3,'explorer')
+    client=RedQuestOnline::Client.new(host,Integer(ENV.fetch('REDQUEST_ONLINE_PORT','4190')),name,role)
+    DesktopQuest.new(RedQuest.new(42),nil,online:client).run
+  elsif ARGV.first=='--join'
     client = Expedition.new(ARGV.fetch(1,'127.0.0.1'),port)
     play(client.update.first,client)
   else

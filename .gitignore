@@ -4,3 +4,6 @@ android/app/.cxx/
 android/third_party/
 android/local.properties
 *.apk
+
+realm.json
+realm.json.tmp

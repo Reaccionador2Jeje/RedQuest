@@ -7,8 +7,9 @@ class DesktopQuest
   F=Fiddle::TYPE_FLOAT
   D=Fiddle::TYPE_DOUBLE
   V=Fiddle::TYPE_VOID
-  def initialize(game,path)
+  def initialize(game,path,online: nil)
     @session,@path=QuestSession.new(game),path
+    @online=online
     @sdl=nil
     %w[libSDL2-2.0.so.0 libSDL2.so SDL2.dll libSDL2.dylib].each do |name|
       begin
@@ -23,7 +24,7 @@ class DesktopQuest
     s('SDL_GL_SetAttribute',[I,I],I,17,2)
     s('SDL_GL_SetAttribute',[I,I],I,18,1)
     s('SDL_GL_SetAttribute',[I,I],I,6,16)
-    @window=s('SDL_CreateWindow',[P,I,I,I,I,I],P,'RedQuest 0.2.0',0x2FFF0000,0x2FFF0000,960,540,0x26)
+    @window=s('SDL_CreateWindow',[P,I,I,I,I,I],P,'RedQuest 0.3.0',0x2FFF0000,0x2FFF0000,960,540,0x26)
     raise 'No se pudo abrir OpenGL' if @window.null?
     @context=s('SDL_GL_CreateContext',[P],P,@window)
     raise 'No se pudo crear contexto GL 2.1' if @context.null?
@@ -82,12 +83,12 @@ class DesktopQuest
         if [27,113].include?(key)
           @running=false
         elsif key==109
-          @session.game.save(@path)
+          @session.game.save(@path) unless @online
         elsif key==9
           @captured=!@captured
           s('SDL_SetRelativeMouseMode',[I],I,@captured ? 0 : 1)
-        elsif key.between?(49,53) || [120,101,99,102,32].include?(key)
-          @session.action(key.chr)
+        elsif key.between?(49,53) || [120,101,99,102,32,112,114,98,118].include?(key)
+          perform(key.chr)
         end
       when 0x400
         if !@captured
@@ -96,12 +97,15 @@ class DesktopQuest
         end
       when 0x401
         button=@buffer[16,1].unpack1('C')
-        @session.action(button==1 ? 'x' : 'e') if [1,3].include?(button) && !@captured
+        perform(button==1 ? 'x' : 'e') if [1,3].include?(button) && !@captured
       end
     end
     [dx,dy]
   end
 
+  def perform(key)
+    @online ? @online.action(key) : @session.action(key)
+  end
   def run
     last=Process.clock_gettime(Process::CLOCK_MONOTONIC)
     hud=0
@@ -109,7 +113,21 @@ class DesktopQuest
     while @running
       now=Process.clock_gettime(Process::CLOCK_MONOTONIC)
       dx,dy=event
-      @session.update(now-last,(@keys[119] ? 1 : 0)-(@keys[115] ? 1 : 0),(@keys[100] ? 1 : 0)-(@keys[97] ? 1 : 0),dx,dy)
+      forward=(@keys[119] ? 1 : 0)-(@keys[115] ? 1 : 0)
+      strafe=(@keys[100] ? 1 : 0)-(@keys[97] ? 1 : 0)
+      if @online
+        @online.input(forward,strafe,dx,dy)
+        @online.drain.each do |r|
+          @session.online_apply(r['state'],r['terrain'],r['edits'],r['status']+" | Online #{r['online']} | "+r['quests'].join(' / '))
+        end
+        @session.online_camera(now-last)
+        if @online.error
+          s('SDL_SetWindowTitle',[P,P],V,@window,"Desconectado: #{@online.error}")
+          break
+        end
+      else
+        @session.update(now-last,forward,strafe,dx,dy)
+      end
       last=now
       f=@session.frame
       @pending |= @session.dirty
@@ -124,14 +142,15 @@ class DesktopQuest
         hud=now
       end
       if now-saved>30
-        @session.game.save(@path)
+        @session.game.save(@path) unless @online
         saved=now
       end
       render(f)
       s('SDL_GL_SwapWindow',[P],V,@window)
     end
   ensure
-    @session.game.save(@path) if @session
+    @session.game.save(@path) if @session && !@online
+    @online&.close
     close
   end
 
@@ -172,7 +191,7 @@ class DesktopQuest
     g('glOrtho',[D,D,D,D,D,D],V,0,w,h,0,-1,1)
     g('glMatrixMode',[I],V,0x1700);g('glLoadIdentity',[],V)
     rect(w/2-8,h/2-1,16,2,[1,1,1]);rect(w/2-1,h/2-8,2,16,[1,1,1])
-    rect(12,12,104,12,[0.2,0.1,0.12]);rect(14,14,f[6],8,[0.9,0.16,0.20])
+    rect(12,12,104,12,[0.2,0.1,0.12]);rect(14,14,[f[6],100].min,8,[0.9,0.16,0.20])
     rect(12,29,104,12,[0.2,0.1,0.12]);rect(14,31,f[7],8,[0.95,0.7,0.22])
     5.times do |i|
       x=w/2-135+i*54

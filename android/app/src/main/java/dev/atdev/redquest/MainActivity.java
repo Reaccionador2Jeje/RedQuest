@@ -1,5 +1,6 @@
 package dev.atdev.redquest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.os.Bundle;
 import android.graphics.Color;
 import android.opengl.GLSurfaceView;
@@ -14,6 +15,8 @@ import java.util.concurrent.TimeUnit;
 public final class MainActivity extends Activity {
     private GLSurfaceView screen;private QuestRenderer renderer;private TextView stats,message;private final Button[] slots=new Button[5];
     private AtomicFile file;
+    private String quests="",guild="";
+    private org.json.JSONArray market=new org.json.JSONArray();
     private int move=-1,aim=-1;private float ox,oy,lx,ly;
     private int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
     private String asset(String name)throws IOException{
@@ -29,7 +32,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle b){super.onCreate(b);
         getWindow().getDecorView().setSystemUiVisibility(5894|1024|512);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         file=new AtomicFile(new File(getFilesDir(),"quest.save"));
-        try{renderer=new QuestRenderer(this,asset("world.rb")+"\n"+asset("session.rb"));}catch(IOException e){throw new IllegalStateException(e);}
+        try{renderer=new QuestRenderer(this,asset("world.rb")+"\n"+asset("session.rb")+"\n"+asset("online_view.rb"));}catch(IOException e){throw new IllegalStateException(e);}
         FrameLayout root=new FrameLayout(this);screen=new GLSurfaceView(this);screen.setEGLContextClientVersion(2);screen.setEGLConfigChooser(8,8,8,0,16,0);screen.setPreserveEGLContextOnPause(true);screen.setRenderer(renderer);
         root.addView(screen,new FrameLayout.LayoutParams(-1,-1));screen.setOnTouchListener((v,event)->touch(event));
         stats=label("RedQuest · Cargando mundo");message=label("");place(root,stats,-2,-2,Gravity.TOP|Gravity.LEFT,8,6);
@@ -43,7 +46,65 @@ public final class MainActivity extends Activity {
         for(String[] pair:new String[][]{{"Extraer","x"},{"Poner","e"},{"Fabricar","c"},{"Comer","f"}})actions.addView(button(pair[0],pair[1]),new LinearLayout.LayoutParams(dp(84),dp(43)));
         place(root,actions,84,-2,Gravity.RIGHT|Gravity.CENTER_VERTICAL,10,0);
         Button save=button("Guardar","");save.setOnClickListener(v->screen.queueEvent(()->renderer.checkpoint()));place(root,save,84,44,Gravity.TOP|Gravity.RIGHT,10,5);
+        Button online=button("Online","");online.setOnClickListener(v->onlineMenu());place(root,online,84,40,Gravity.TOP|Gravity.RIGHT,10,51);
+
         setContentView(root);
+    }
+    void onlineInfo(org.json.JSONObject response){quests=response.optJSONArray("quests")==null?"":response.optJSONArray("quests").toString();guild=response.optString("guild");if(response.optJSONArray("market")!=null)market=response.optJSONArray("market");}
+    private void onlineMenu(){
+        if(renderer.online==null){
+            LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);
+            EditText address=new EditText(this);address.setHint("IP del servidor (LAN)");
+            EditText port=new EditText(this);port.setHint("Puerto");port.setText("4190");port.setInputType(2);
+            EditText name=new EditText(this);name.setHint("Nombre de personaje");
+            Spinner role=new Spinner(this);role.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"explorer","guardian","artisan"}));
+            layout.addView(address);layout.addView(port);layout.addView(name);layout.addView(role);
+            new AlertDialog.Builder(this).setTitle("RedQuest Online · LAN privada").setView(layout).setMessage("Conéctate únicamente a un servidor propio o de confianza.").setNegativeButton("Cancelar",null).setPositiveButton("Entrar",(d,w)->{
+                try{
+                    int p=Integer.parseInt(port.getText().toString());if(p<1||p>65535)throw new IllegalArgumentException();
+                    String n=name.getText().toString();if(!n.matches("[a-zA-Z0-9_]{3,20}"))throw new IllegalArgumentException();
+                    OnlineLink link=new OnlineLink(this,address.getText().toString().trim(),p,n,role.getSelectedItem().toString());
+                    screen.queueEvent(()->{renderer.checkpoint();renderer.actions.clear();renderer.online=link;link.start();});
+                }catch(Exception e){Toast.makeText(this,"Revisa el nombre y el puerto",Toast.LENGTH_LONG).show();}
+            }).show();
+        }else{
+            String[] options={"Viajar (campamento)","Reclamar misión","Comprar ración (5 oro)","Vender cobre (+3 oro)","Misiones y gremio","Crear gremio (15 oro)","Unirse a gremio","Mercado de jugadores","Salir del juego online"};
+            new AlertDialog.Builder(this).setTitle("RedQuest Online").setItems(options,(d,i)->{
+                OnlineLink link=renderer.online;if(link==null)return;
+                if(i<4)link.action(new String[]{"p","r","b","v"}[i]);
+                else if(i==4)new AlertDialog.Builder(this).setTitle("Misiones").setMessage(quests+"\nGremio: "+guild).setPositiveButton("OK",null).show();
+                else if(i==5||i==6){
+                    EditText field=new EditText(this);field.setHint("Nombre del gremio");
+                    new AlertDialog.Builder(this).setTitle(options[i]).setView(field).setNegativeButton("Cancelar",null).setPositiveButton("Aceptar",(a,b)->link.guild(i==5?"guild_create":"guild_join",field.getText().toString())).show();
+                }else if(i==7){marketMenu(link);
+                }else{
+                    // The offline save was never overwritten by online state.
+                    link.close();finish();
+                }
+            }).show();
+        }
+    }
+    private void marketMenu(OnlineLink link){
+        StringBuilder list=new StringBuilder();
+        for(int i=0;i<market.length();i++){
+            org.json.JSONObject o=market.optJSONObject(i);
+            if(o!=null)list.append("#").append(o.optString("id")).append(" ").append(o.optString("seller")).append(" · Material ").append(o.optInt("item")).append(" x").append(o.optInt("qty")).append(" · ").append(o.optInt("price")).append(" oro\n");
+        }
+        new AlertDialog.Builder(this).setTitle("Mercado · solo en campamento").setMessage(list.length()==0?"Sin ofertas":list.toString())
+            .setNeutralButton("Vender",(d,w)->marketCommand(link,"market_list")).setPositiveButton("Comprar",(d,w)->marketCommand(link,"market_buy")).setNegativeButton("Cancelar oferta",(d,w)->marketCommand(link,"market_cancel")).show();
+    }
+    private void marketCommand(OnlineLink link,String op){
+        EditText field=new EditText(this);field.setHint(op.equals("market_list")?"Material (1–5), cantidad, precio":"ID de oferta");
+        new AlertDialog.Builder(this).setTitle("Mercado").setView(field).setNegativeButton("Atrás",null).setPositiveButton("Confirmar",(d,w)->{
+            try{
+                org.json.JSONObject cmd=new org.json.JSONObject().put("op",op);
+                if(op.equals("market_list")){
+                    String[] a=field.getText().toString().trim().split("[, ]+");if(a.length!=3)throw new IllegalArgumentException();
+                    cmd.put("item",Integer.parseInt(a[0])).put("qty",Integer.parseInt(a[1])).put("price",Integer.parseInt(a[2]));
+                }else cmd.put("id",field.getText().toString().trim());
+                link.command(cmd);
+            }catch(Exception e){Toast.makeText(this,"Datos incorrectos",Toast.LENGTH_SHORT).show();}
+        }).show();
     }
     private boolean touch(MotionEvent e){
         int a=e.getActionMasked(),i=e.getActionIndex(),id=e.getPointerId(i);
@@ -59,6 +120,7 @@ public final class MainActivity extends Activity {
     }
     void hud(float[] f,String msg){stats.setText("REDQUEST   Vida "+(int)f[6]+"  |  Hambre "+(int)f[7]+"  |  Balizas "+(int)f[10]+"/3  |  Raciones "+(int)f[9]);message.setText(msg);
         String[] names={"Arcilla","Roca","Cobre","Cristal","Baliza"};for(int i=0;i<5;i++){slots[i].setText(names[i]+" "+(int)f[11+i]);slots[i].setSelected((int)f[8]==i+1);slots[i].setAlpha((int)f[8]==i+1?1f:.72f);}}
-    @Override protected void onPause(){super.onPause();renderer.forward=renderer.strafe=0;CountDownLatch done=new CountDownLatch(1);screen.queueEvent(()->{try{renderer.checkpoint();}finally{done.countDown();}});try{done.await(700,TimeUnit.MILLISECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}screen.onPause();}
+    @Override protected void onPause(){super.onPause();renderer.forward=renderer.strafe=0;if(renderer.online!=null)renderer.online.input(0,0,0,0);CountDownLatch done=new CountDownLatch(1);screen.queueEvent(()->{try{renderer.checkpoint();}finally{done.countDown();}});try{done.await(700,TimeUnit.MILLISECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}screen.onPause();}
+    @Override protected void onDestroy(){if(renderer!=null&&renderer.online!=null)renderer.online.close();super.onDestroy();}
     @Override protected void onResume(){super.onResume();if(screen!=null)screen.onResume();}
 }

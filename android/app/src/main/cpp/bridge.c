@@ -88,3 +88,21 @@ static jstring string(JNIEnv *env,const char *method) {
 }
 JNIEXPORT jstring JNICALL Java_dev_atdev_redquest_QuestNative_save(JNIEnv *e,jclass c) {return string(e,"dump");}
 JNIEXPORT jstring JNICALL Java_dev_atdev_redquest_QuestNative_status(JNIEnv *e,jclass c) {return string(e,"status");}
+
+JNIEXPORT void JNICALL Java_dev_atdev_redquest_QuestNative_online(JNIEnv *env,jclass c,jstring state,jstring terrain,jstring edits,jstring status) {
+    int a=mrb_gc_arena_save(vm);
+    jstring inputs[]={state,terrain,edits,status};
+    mrb_value args[4];
+    for(int i=0;i<4;i++){
+        const char *p=(*env)->GetStringUTFChars(env,inputs[i],NULL);
+        if(!p){mrb_gc_arena_restore(vm,a);return;}
+        args[i]=mrb_str_new_cstr(vm,p);(*env)->ReleaseStringUTFChars(env,inputs[i],p);
+    }
+    mrb_funcall_argv(vm,session,mrb_intern_lit(vm,"online_apply"),4,args);
+    fail(env);mrb_gc_arena_restore(vm,a);
+}
+JNIEXPORT void JNICALL Java_dev_atdev_redquest_QuestNative_onlineCamera(JNIEnv *env,jclass c,jfloat dt) {
+    int a=mrb_gc_arena_save(vm);
+    mrb_funcall(vm,session,"online_camera",1,mrb_float_value(vm,dt));
+    fail(env);mrb_gc_arena_restore(vm,a);
+}
