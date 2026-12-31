@@ -116,6 +116,7 @@ def play(game,client=nil)
 end
 
 if File.basename($PROGRAM_NAME)=='redquest.rb'
+  software = ARGV.delete('--software')
   port = Integer(ENV.fetch('REDQUEST_PORT','4182'))
   if ARGV.first=='--join'
     client = Expedition.new(ARGV.fetch(1,'127.0.0.1'),port)
@@ -130,8 +131,15 @@ if File.basename($PROGRAM_NAME)=='redquest.rb'
       puts "RedQuest · #{host}:#{port}"
       Camp.new(game,path).run(TCPServer.new(host,port))
     else
-      play(game)
-      game.save(path)
+      if software
+        play(game)
+        game.save(path)
+      else
+        require_relative 'lib/desktop'
+        QuestSession.enrich(game) unless File.exist?(path)
+        DesktopQuest.new(game,path).run
+      end
     end
   end
 end
+
