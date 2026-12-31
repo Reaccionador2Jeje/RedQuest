@@ -8,6 +8,8 @@ final class QuestNative {
     static native void action(String key);
     static native float[] frame();
     static native float[] mesh(int chunk);
+    static native float[] topMesh(int chunk);
+    static native float[] topActors();
     static native float[] dirty();
     static native float[] actors();
     static native String save();

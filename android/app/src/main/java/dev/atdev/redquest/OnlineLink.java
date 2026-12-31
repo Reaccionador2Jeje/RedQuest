@@ -29,7 +29,7 @@ final class OnlineLink {
         JSONObject command=commands.poll();
         if(command!=null&&!"tick".equals(command.optString("op")))return command;
         if(command==null)command=new JSONObject().put("op","tick");
-        command.put("f",forward).put("s",strafe).put("dx",dx).put("dy",dy);dx=dy=0;return command;
+        command.put("topdown",true).put("f",forward).put("s",strafe).put("dx",dx).put("dy",dy);dx=dy=0;return command;
     }
     void start(){worker=new Thread(this::run,"RedQuest network");worker.start();}
     private JSONObject exchange(BufferedReader in,BufferedWriter out,JSONObject request)throws Exception{

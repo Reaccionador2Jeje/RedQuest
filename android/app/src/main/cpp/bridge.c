@@ -75,6 +75,8 @@ static jfloatArray array(JNIEnv *env,const char *name,int chunk) {
     mrb_gc_arena_restore(vm,a);
     return result;
 }
+JNIEXPORT jfloatArray JNICALL Java_dev_atdev_redquest_QuestNative_topMesh(JNIEnv *e,jclass c,jint i) {return array(e,"top_mesh",i);}
+JNIEXPORT jfloatArray JNICALL Java_dev_atdev_redquest_QuestNative_topActors(JNIEnv *e,jclass c) {return array(e,"top_actors",-1);}
 JNIEXPORT jfloatArray JNICALL Java_dev_atdev_redquest_QuestNative_frame(JNIEnv *e,jclass c) {return array(e,"frame",-1);}
 JNIEXPORT jfloatArray JNICALL Java_dev_atdev_redquest_QuestNative_mesh(JNIEnv *e,jclass c,jint i) {return array(e,"mesh",i);}
 JNIEXPORT jfloatArray JNICALL Java_dev_atdev_redquest_QuestNative_dirty(JNIEnv *e,jclass c) {return array(e,"dirty",-1);}
